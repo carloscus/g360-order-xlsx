@@ -175,11 +175,11 @@ export const ChartModal = (props) => {
             <div class='minimal-footer'>
               <div class='minimal-footer-row'>
                 <span>VALOR ATENDIBLE (CON STOCK):</span>
-                <span class='text-emerald-400'>S/ {formatNumero(stockPorLinea().lineas.reduce((sum, d) => sum + d.valorConStock, 0))}</span>
+                <span style={{ color: 'var(--g360-success)' }}>S/ {formatNumero(stockPorLinea().lineas.reduce((sum, d) => sum + d.valorConStock, 0))}</span>
               </div>
               <div class='minimal-footer-row'>
                 <span>VALOR PENDIENTE (SIN STOCK):</span>
-                <span class='text-amber-400'>S/ {formatNumero(stockPorLinea().lineas.reduce((sum, d) => sum + d.valorSinStock, 0))}</span>
+                <span style={{ color: 'var(--g360-warning)' }}>S/ {formatNumero(stockPorLinea().lineas.reduce((sum, d) => sum + d.valorSinStock, 0))}</span>
               </div>
               <div class='minimal-footer-row total'>
                 <span>TOTAL A ATENDER:</span>
@@ -187,7 +187,7 @@ export const ChartModal = (props) => {
               </div>
 
               <Show when={stockPorLinea().estados.length > 0}>
-                <div style={{ "margin-top": '12px', "padding-top": '10px', "border-top": '1px solid rgba(255,255,255,0.08)' }}>
+                <div style={{ "margin-top": '12px', "padding-top": '10px', "border-top": '1px solid var(--g360-border)' }}>
                   <div style={{ display: 'flex', "flex-wrap": 'wrap', gap: '8px' }}>
                     <span style={{ "font-size": '11px', color: 'var(--g360-muted)', "font-weight": 600, "margin-right": '4px', "padding-top": '4px' }}>🏷️ ESTADO LÍNEA:</span>
                     <For each={stockPorLinea().estados}>

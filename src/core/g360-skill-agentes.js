@@ -29,11 +29,15 @@ export const calcularEstadoStock = (stock, cantidad) => {
 
 const desgloseCajas = (unidades, unBx) => {
   const uBx = unBx || 0
-  if (!uBx) return { cajas: 0, cajasCompletas: 0, unidadesSueltas: unidades }
+  // Cajas equivalentes como decimal (unidades / unBx), 2 decimales.
+  // Cuando no hay unBx se trata como 1 und = 1 caja eq (divide por 1).
+  const cajasEquivalentes = Math.round((unidades / (uBx || 1)) * 100) / 100
+  if (!uBx) return { cajas: 0, cajasCompletas: 0, unidadesSueltas: unidades, cajasEquivalentes }
   return {
     cajas: Math.ceil(unidades / uBx),
     cajasCompletas: Math.floor(unidades / uBx),
-    unidadesSueltas: unidades % uBx
+    unidadesSueltas: unidades % uBx,
+    cajasEquivalentes
   }
 }
 
@@ -59,6 +63,7 @@ const calcularTotalesPedido = (productos) => {
   const totalCajas = productos.reduce((sum, p) => sum + (p.cajas || 0), 0)
   const totalCajasCompletas = productos.reduce((sum, p) => sum + (p.cajasCompletas || 0), 0)
   const totalUnidadesSueltas = productos.reduce((sum, p) => sum + (p.unidadesSueltas || 0), 0)
+  const totalCajasEquivalentes = productos.reduce((sum, p) => sum + (p.cajasEquivalentes || 0), 0)
   const totalPeso = productos.reduce((sum, p) => sum + (p.pesoTotal || 0), 0)
 
   return {
@@ -69,6 +74,7 @@ const calcularTotalesPedido = (productos) => {
     totalCajas,
     totalCajasCompletas,
     totalUnidadesSueltas,
+    totalCajasEquivalentes,
     totalPeso,
     productosTotal: productos.length,
     productosDisponibles: disponibles.length,

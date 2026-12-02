@@ -70,6 +70,16 @@ const formatearFecha = (anio, mes, dia) => {
   return `${dd}/${mm}/${anio}`
 }
 
+// Días navegables (habilitados) de un mes, usados por el foco de teclado
+const diasValidos = (anio, mes) => {
+  const d = diasEnMes(mes, anio)
+  return Array.from({ length: d }, (_, i) => i + 1).filter(dia => {
+    const tipo = obtenerDiaTipo(anio, mes, dia)
+    const pasado = esFechaPasada(anio, mes)
+    return !(pasado || tipo === 'feriado' || tipo === 'domingo')
+  })
+}
+
 const sumarMeses = (anio, mes, n) => {
   const total = mes + n
   return { anio: anio + Math.floor(total / 12), mes: total % 12 }
@@ -81,6 +91,7 @@ export const PaymentSplit = (props) => {
   const [cuotasMap, setCuotasMap] = createSignal({})
   const [lastClicked, setLastClicked] = createSignal(null)
   const [anchorClicked, setAnchorClicked] = createSignal(null)
+  const [focusedKey, setFocusedKey] = createSignal(null)
 
   const maxEndMonth = createMemo(() => {
     const s = obtenerAnioMes(startMonth())
@@ -116,6 +127,38 @@ export const PaymentSplit = (props) => {
     }
     return lista
   })
+
+  // Lista lineal cronológica de todas las claves navegables de todos los meses
+  const todosDiasValidos = createMemo(() =>
+    meses().flatMap(m => diasValidos(m.anio, m.mes).map(dia => key(m.anio, m.mes, dia)))
+  )
+  
+  // Mueve el foco de teclado entre celdas del calendario.
+  // direccion: 'prev' | 'next' (un día) | 'up' | 'down' (una semana)
+  const moverFoco = (direccion) => {
+    const lista = todosDiasValidos()
+    if (lista.length === 0) return
+    const actual = focusedKey()
+    let idx = actual ? lista.indexOf(actual) : -1
+    let paso = 1
+    if (direccion === 'up' || direccion === 'up-week') paso = -7
+    else if (direccion === 'down' || direccion === 'down-week') paso = 7
+    let nuevoIdx = (direccion === 'prev' || direccion === 'up' || direccion === 'up-week')
+      ? idx - paso
+      : idx + paso
+    // envolver cíclicamente
+    if (nuevoIdx < 0) nuevoIdx = lista.length - 1
+    if (nuevoIdx >= lista.length) nuevoIdx = 0
+    const k = lista[nuevoIdx]
+    const [anio, mes, dia] = k.split('-').map(Number)
+    const el = document.getElementById(`psf-cal-${k}`)
+    if (el) {
+      setFocusedKey(k)
+      el.focus()
+    }
+  }
+  
+
 
   const cuotasArray = createMemo(() => Object.values(cuotasMap()).sort((a, b) =>
     a.anio !== b.anio ? a.anio - b.anio : a.mes !== b.mes ? a.mes - b.mes : a.dia - b.dia
@@ -366,6 +409,7 @@ export const PaymentSplit = (props) => {
                         const titleTxt = feriadoNombre ? `${formatearFecha(m.anio, m.mes, dia)} · ${feriadoNombre}` : formatearFecha(m.anio, m.mes, dia)
                         return (
                           <div
+                            id={`psf-cal-${k}`}
                             class={`psf-cal-celda${sel ? ' psf-cal-seleccionado' : ''} psf-cal-${tipo}${extraClass}${esHoy ? ' psf-cal-hoy' : ''}`}
                             title={titleTxt}
                             onClick={(e) => { if (!bloqueado) toggleDia(m.anio, m.mes, dia, e) }}
@@ -378,6 +422,22 @@ export const PaymentSplit = (props) => {
                               if (e.key === 'Enter' || e.key === ' ') {
                                 e.preventDefault()
                                 if (!bloqueado) toggleDia(m.anio, m.mes, dia, e)
+                              } else if (e.key === 'Escape') {
+                                e.preventDefault()
+                                setFocusedKey(null)
+                                e.currentTarget.blur()
+                              } else if (e.key === 'ArrowLeft') {
+                                e.preventDefault()
+                                moverFoco('prev')
+                              } else if (e.key === 'ArrowRight') {
+                                e.preventDefault()
+                                moverFoco('next')
+                              } else if (e.key === 'ArrowUp') {
+                                e.preventDefault()
+                                moverFoco('up')
+                              } else if (e.key === 'ArrowDown') {
+                                e.preventDefault()
+                                moverFoco('down')
                               }
                             }}
                           >

@@ -14,38 +14,42 @@ const formatearEntero = (n) => Math.round(n || 0).toLocaleString('es-PE')
 
 const COLORES_ESTADO_FALLBACK = { 'NACIONAL': '#059669', 'NUEVO': '#0891b2', 'IMPORTADO': '#d97706', 'TRADICIONAL': '#7c3aed', 'PENDIENTE': '#6b7280', '': '#6b7280' }
 
-const renderTotales = (consolidado) => {
-  const sub = redondear2(consolidado.totales?.subtotal || 0)
-  const total = redondear2(consolidado.totales?.totalIGV || 0)
-  const disp = redondear2(consolidado.totales?.totalDisponible || 0)
-  return `
-<div class="section">
-  <div class="section-title">📊 VALORIZACIÓN Y STOCK</div>
-  <div class="totals-row">
-    <div class="total-card"><h4>Subtotal</h4><div class="value">S/ ${formatear(sub)}</div></div>
-    <div class="total-card main"><h4>Total + IGV (18%)</h4><div class="value">S/ ${formatear(total)}</div></div>
-    <div class="total-card"><h4>Total Disponible</h4><div class="value">S/ ${formatear(disp)}</div></div>
-  </div>
-</div>`
+/**
+ * Escapa texto dinámico para insertarlo de forma segura en HTML.
+ * Evita inyección (XSS) y caracteres rotos en atributos y nodos de texto.
+ * No altera valores numéricos ni cálculos de negocio.
+ */
+const escapeHtml = (texto) => {
+  if (texto == null) return ''
+  return String(texto)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
 }
 
-const renderKPIs = (consolidado) => {
-  const sub = redondear2(consolidado.subtotal || 0)
+const renderValorizacion = (consolidado, productos) => {
+  const sub = redondear2(consolidado.totales?.subtotal || consolidado.subtotal || 0)
   const total = redondear2(consolidado.totales?.totalIGV || 0)
   const disp = redondear2(consolidado.totales?.totalDisponible || 0)
-  const cajas = consolidado.totalGeneral?.cajas || 0
+  const cajasEq = redondear2(consolidado.totales?.totalCajasEquivalentes || 0)
+  const totalUnidades = (productos || []).reduce((s, p) => s + (p.cantidad || 0), 0)
   const peso = redondear2(consolidado.totalGeneral?.peso || 0)
   const nLineas = consolidado.datosLinea?.length || 0
   return `
 <div class="section">
-  <div class="section-title">📊 ANÁLISIS Y SEGMENTACIÓN</div>
-  <div class="kpis">
-    <div class="kpi-card"><div class="kpi-label">💰 Ventas Totales</div><div class="kpi-value">S/ ${formatear(sub)}</div></div>
-    <div class="kpi-card"><div class="kpi-label">📦 Cajas Totales</div><div class="kpi-value">${cajas}</div></div>
-    <div class="kpi-card"><div class="kpi-label">⚖️ Peso Total</div><div class="kpi-value" title="Incluye 2% adicional por empaque/caja">${peso} kg</div></div>
-    <div class="kpi-card accent"><div class="kpi-label">💳 Total + IGV</div><div class="kpi-value">S/ ${formatear(total)}</div></div>
-    <div class="kpi-card warning"><div class="kpi-label">✅ Total Disponible</div><div class="kpi-value">S/ ${formatear(disp)}</div></div>
-    <div class="kpi-card"><div class="kpi-label">📊 Líneas</div><div class="kpi-value">${nLineas}</div></div>
+  <div class="section-title">📦 VALORIZACIÓN Y STOCK</div>
+  <div class="valor-row">
+    <div class="valor-card"><h4>Subtotal</h4><div class="valor-value">S/ ${formatear(sub)}</div></div>
+    <div class="valor-card main"><h4>Total + IGV (18%)</h4><div class="valor-value">S/ ${formatear(total)}</div></div>
+    <div class="valor-card"><h4>Total Disponible</h4><div class="valor-value">S/ ${formatear(disp)}</div></div>
+  </div>
+  <div class="valor-row stock">
+    <div class="valor-card"><h4>Cajas (aprox)</h4><div class="valor-value">≈ ${cajasEq} BX</div></div>
+    <div class="valor-card"><h4>Total unidades</h4><div class="valor-value">${formatearEntero(totalUnidades)}</div></div>
+    <div class="valor-card"><h4>Peso Total</h4><div class="valor-value" title="Incluye 2% adicional por empaque/caja">${peso} kg</div></div>
+    <div class="valor-card"><h4>Líneas</h4><div class="valor-value">${nLineas}</div></div>
   </div>
 </div>`
 }
@@ -67,7 +71,7 @@ const renderButterflyChart = (consolidado) => {
     const peso = redondear2(d.peso || 0)
     const cajasTotal = consolidado.totalGeneral?.cajas || 1
     const pesoPct = redondear2((d.cajas / cajasTotal) * 100)
-    return `<div class="butterfly-row"><div class="butterfly-left"><span class="butterfly-monto">S/ ${formatear(monto)}</span><span class="butterfly-pct">(${pct}%)</span><div class="butterfly-bar-left print-color" style="width:${montoBar}px;background:${color} !important"></div></div><div class="butterfly-center"><span class="butterfly-name print-color" style="background:${color} !important">${d.linea}</span></div><div class="butterfly-right"><div class="butterfly-bar-right print-color" style="width:${cajasBar}px;background:${color} !important"></div><span class="butterfly-cajas">${cajasCompletas} BX</span><span class="butterfly-peso">${peso} kg (${pesoPct}%)</span></div></div>`
+    return `<div class="butterfly-row"><div class="butterfly-left"><span class="butterfly-monto">S/ ${formatear(monto)}</span><span class="butterfly-pct">(${pct}%)</span><div class="butterfly-bar-left print-color" style="width:${montoBar}px;background:${color} !important"></div></div><div class="butterfly-center"><span class="butterfly-name print-color" style="background:${color} !important">${escapeHtml(d.linea)}</span></div><div class="butterfly-right"><div class="butterfly-bar-right print-color" style="width:${cajasBar}px;background:${color} !important"></div><span class="butterfly-cajas">${cajasCompletas} BX</span><span class="butterfly-peso">${peso} kg (${pesoPct}%)</span></div></div>`
   }).join('')
 
   const sub = redondear2(consolidado.subtotal || 0)
@@ -98,7 +102,7 @@ const renderCategorias = (consolidado) => {
   const badges = cats.map((cat, i) => {
     const color = CHART_COLORS_HEX[i % CHART_COLORS_HEX.length]
     const monto = redondear2(cat.monto || 0)
-    return `<span class="cat-badge" style="background:${color}15;border:1px solid ${color}40"><span class="cat-dot" style="background:${color}"></span><span class="cat-name">${cat.categoria}</span><span class="cat-pct" style="color:${color}">${redondear2(cat.porcentaje || 0)}%</span><span class="cat-separator">•</span><span class="cat-monto">S/ ${formatear(monto)}</span><span class="cat-separator">•</span><span class="cat-bx">${cat.cajasCompletas || 0} BX</span></span>`
+    return `<span class="cat-badge" style="background:${color}15;border:1px solid ${color}40"><span class="cat-dot" style="background:${color}"></span><span class="cat-name">${escapeHtml(cat.categoria)}</span><span class="cat-pct" style="color:${color}">${redondear2(cat.porcentaje || 0)}%</span><span class="cat-separator">•</span><span class="cat-monto">S/ ${formatear(monto)}</span><span class="cat-separator">•</span><span class="cat-bx">${cat.cajasCompletas || 0} BX</span></span>`
   }).join('')
 
   const sub = redondear2(consolidado.subtotal || 0)
@@ -146,7 +150,7 @@ const renderEstadoLinea = (productos, subtotal) => {
     const color = d.color || COLORES_ESTADO_FALLBACK[d.estado] || '#6b7280'
     return `<span class="cat-badge" style="background:${color}15;border:1px solid ${color}40">
       <span class="cat-dot" style="background:${color}"></span>
-      <span class="cat-name" style="color:${color}">${d.estado}</span>
+      <span class="cat-name" style="color:${color}">${escapeHtml(d.estado)}</span>
       <span class="cat-pct" style="color:${color}">${redondear2(d.porcentaje)}%</span>
       <span class="cat-separator">•</span>
       <span class="cat-monto">S/ ${formatear(d.valorTotal)}</span>
@@ -195,7 +199,7 @@ const renderDistribucionFecha = (cuotas, totalPedido) => {
       const fecha = `${String(c.dia).padStart(2, '0')}/${String(c.mes + 1).padStart(2, '0')}/${c.anio}`
       return `<div class="psf-mes-cuota"><span class="psf-mes-fecha">${fecha}</span><span class="psf-mes-monto">S/ ${formatear(c.monto)}</span></div>`
     }).join('')
-    return `<div class="psf-mes-card"><div class="psf-mes-header"><span class="psf-mes-nombre">${m.nombre} ${m.anio}</span><span class="psf-mes-pct">${pct}%</span></div><div class="psf-mes-cuotas">${cuotasHtml}</div><div class="psf-mes-total">Total: S/ ${formatear(m.total)}</div></div>`
+    return `<div class="psf-mes-card"><div class="psf-mes-header"><span class="psf-mes-nombre">${escapeHtml(m.nombre)} ${m.anio}</span><span class="psf-mes-pct">${pct}%</span></div><div class="psf-mes-cuotas">${cuotasHtml}</div><div class="psf-mes-total">Total: S/ ${formatear(m.total)}</div></div>`
   }).join('')
 
   return `
@@ -218,7 +222,7 @@ const renderTablaProductos = (productos) => {
     const _estado = p.estadoLinea
     const _colorEstado = p.colorEstadoLinea || COLORES_ESTADO_FALLBACK[_estado] || '#6b7280'
     const badgeTipo = _estado
-      ? `<span class="badge" style="background:${_colorEstado}20;color:${_colorEstado};border:1px solid ${_colorEstado}40;padding:2px 6px;border-radius:3px;font-size:9px;font-weight:600;white-space:nowrap">${_estado}</span>`
+      ? `<span class="badge" style="background:${_colorEstado}20;color:${_colorEstado};border:1px solid ${_colorEstado}40;padding:2px 6px;border-radius:3px;font-size:9px;font-weight:600;white-space:nowrap">${escapeHtml(_estado)}</span>`
       : ''
     const desc1 = p.descuento1 || 0
     const desc2 = p.descuento2 || 0
@@ -235,7 +239,6 @@ const renderTablaProductos = (productos) => {
     if (p.vigente === false) catBadges.push({ t: 'NO VIG', c: 'f59e0b' })
     if (p.por_activar === true) catBadges.push({ t: 'ACTIVAR', c: 'f59e0b' })
     if (p.en_guia === false) catBadges.push({ t: 'GUÍA', c: '94a3b8' })
-    if (p.compromiso === true) catBadges.push({ t: 'COMPROM', c: '3b82f6' })
     // Máximo 2 badges visibles + "+N" (no saturar la celda Est);
     // el detalle completo va en el title del contenedor.
     const catVisibles = catBadges.slice(0, 2)
@@ -246,13 +249,13 @@ const renderTablaProductos = (productos) => {
     const catBadgesHtml = catVisibles.length ? `<span class="cat-badges" title="${catTitle}">${visiblesHtml}${restoHtml}</span>` : ''
     const descFull = (p.descripcion || '')
     const descShort = descFull.length > 70 ? descFull.slice(0, 69).trimEnd() + '…' : descFull
-    return `<tr data-stock="${stockFlag}">
+    return `<tr data-stock="${escapeHtml(stockFlag)}">
 <td class="td-center">${idx + 1}</td>
-<td class="td-right" data-value="${cant}"><span class="stock-dot ${stockClass}" title="${p.estadoStock || ''}"></span> ${formatearEntero(cant)}</td>
-<td class="td-center">${p.unidadMedida || 'UND'}</td>
-<td class="td-mono" data-value="${p.codigo}">${p.codigo}</td>
-<td class="td-desc" title="${descFull.replace(/"/g, '&quot;')}"><span class="desc-clamp">${descShort.replace(/"/g, '&quot;')}</span></td>
-<td class="td-center td-linea">${(p.lineaId != null && p.lineaId !== '') ? p.lineaId : (p.linea || '-').split(' - ')[0].trim()}</td>
+<td class="td-right" data-value="${cant}"><span class="stock-dot ${escapeHtml(stockClass)}" title="${escapeHtml(p.estadoStock || '')}"></span> ${formatearEntero(cant)}</td>
+<td class="td-center">${escapeHtml(p.unidadMedida || 'UND')}</td>
+<td class="td-mono" data-value="${escapeHtml(p.codigo)}">${escapeHtml(p.codigo)}</td>
+<td class="td-desc" title="${escapeHtml(descFull)}"><span class="desc-clamp">${escapeHtml(descShort)}</span></td>
+<td class="td-center td-linea">${escapeHtml((p.lineaId != null && p.lineaId !== '') ? p.lineaId : (p.linea || '-').split(' - ')[0].trim())}</td>
 <td class="td-right" data-value="${p.precioUnitario || 0}">${formatear4(p.precioUnitario || 0)}</td>
 <td class="td-center" data-value="${desc1}">${redondear2(desc1)}</td>
 <td class="td-center" data-value="${desc2}">${redondear2(desc2)}</td>
@@ -261,7 +264,6 @@ const renderTablaProductos = (productos) => {
 <td class="td-right td-total" data-value="${totalVenta}">${formatear(totalVenta)}</td>
 <td class="td-center td-cajas">${cajasTxt}</td>
 <td class="td-center">${badgeTipo}</td>
-<td class="td-center">${catBadgesHtml}</td>
 </tr>`
   }).join('')
 
@@ -287,7 +289,7 @@ const renderTablaProductos = (productos) => {
         <col class="col-narrow"><col class="col-cant"><col class="col-um"><col class="col-sku">
         <col class="col-desc"><col class="col-linea"><col class="col-price"><col class="col-dto"><col class="col-dto">
         <col class="col-neto"><col class="col-unit"><col class="col-total"><col class="col-cajas">
-        <col class="col-tipo"><col class="col-cat">
+        <col class="col-tipo">
       </colgroup>
       <thead>
         <tr>
@@ -305,7 +307,6 @@ const renderTablaProductos = (productos) => {
           <th class="th-right" onclick="ordenarTabla(10,'num')">TOTAL<span class="sort-ind"></span></th>
           <th class="th-center">Cajas</th>
           <th class="th-center">Tipo</th>
-          <th class="th-center">Est (cat)</th>
         </tr>
       </thead>
       <tbody>${rows}</tbody>
@@ -338,21 +339,20 @@ function buildContent(data) {
   return `
     <div class="header">
       <div>
-        <h1>📊 ${cliente || 'CHOPERS DISTRIBUCIONES'}</h1>
+        <h1>📊 ${escapeHtml(cliente || 'CHOPERS DISTRIBUCIONES')}</h1>
         <div class="header-meta">
-          <span>RUC: ${ruc || ''}</span>
-          <span>Pedido: ${numeroPedido || ''}</span>
-          <span>ID: ${idCliente || '-'}</span>
-          <span>Sucursal: ${sucursal || 'PRINCIPAL'}</span>
+          <span>RUC: ${escapeHtml(ruc || '')}</span>
+          <span>Pedido: ${escapeHtml(numeroPedido || '')}</span>
+          <span>ID: ${escapeHtml(idCliente || '-')}</span>
+          <span>Sucursal: ${escapeHtml(sucursal || 'PRINCIPAL')}</span>
           <span>${fechaStr}</span>
-          ${vendedor ? `<span>Vendedor: ${vendedor}</span>` : ''}
+          ${vendedor ? `<span>Vendedor: ${escapeHtml(vendedor)}</span>` : ''}
         </div>
       </div>
       <span class="badge">Distribución</span>
     </div>
 
-    ${renderTotales(consolidado)}
-    ${renderKPIs(consolidado)}
+    ${renderValorizacion(consolidado, productosCalculados)}
     ${renderButterflyChart(consolidado)}
     ${renderCategorias(consolidado)}
     ${renderEstadoLinea(productosCalculados, consolidado.subtotal)}
@@ -360,7 +360,7 @@ function buildContent(data) {
     ${renderTablaProductos(productosCalculados)}
 
     <div class="footer">
-      G360 Order System — Generado el ${fechaStr} — ${cliente || 'CHOPERS DISTRIBUCIONES'}
+      G360 Order System — Generado el ${fechaStr} — ${escapeHtml(cliente || 'CHOPERS DISTRIBUCIONES')}
     </div>`
 }
 
@@ -372,6 +372,7 @@ function getThemeStyles() {
 :root {
   --g360-accent: #2563eb;
   --g360-accent-2: #1d4ed8;
+  --g360-accent-bright: #60a5fa;
   --g360-bg: #0f172a;
   --g360-surface: #1e293b;
   --g360-surface-2: #273449;
@@ -391,6 +392,7 @@ function getThemeStyles() {
 .light {
   --g360-accent: #1d4ed8;
   --g360-accent-2: #1e40af;
+  --g360-accent-bright: #2563eb;
   --g360-bg: #f8fafc;
   --g360-surface: #ffffff;
   --g360-surface-2: #f1f5f9;
@@ -417,7 +419,9 @@ function toggleTheme() {
 }
 (function() {
   var saved = localStorage.getItem('g360_html_theme');
-  if (saved === 'light') document.body.classList.add('light');
+  // Tema claro por defecto para que el HTML sea legible standalone
+  var isLight = saved === null ? true : saved === 'light';
+  if (isLight) document.body.classList.add('light');
 })();
 function printDocument() {
   if (typeof filtrarStock === 'function') filtrarStock('all');
@@ -513,6 +517,7 @@ function getPrintStyles() {
   * { color:#000 !important; box-shadow:none !important; text-shadow:none !important; }
   .header { border-bottom-color:#000 !important; padding-bottom:8px !important; margin-bottom:12px !important; }
   .header h1 { color:#000 !important; font-size:14px !important; }
+  .section-title, h2, h3, h4 { color:#000 !important; font-size:13pt !important; }
   .header-meta { color:#555 !important; gap:8px !important; font-size:9px !important; flex-wrap:wrap !important; }
   .badge { border:1px solid #000 !important; color:white !important; background:#000 !important; }
   .badge-nueva { -webkit-print-color-adjust:exact !important; print-color-adjust:exact !important; background:#059669 !important; color:white !important; border:1px solid #34d399 !important; }
@@ -521,6 +526,12 @@ function getPrintStyles() {
   .client-item { border-color:#ccc !important; background:#f9f9f9 !important; }
   .client-item label { color:#555 !important; }
   .client-item span { color:#000 !important; }
+  .valor-row { gap:8px !important; }
+  .valor-card { border-color:#ccc !important; background:#f9f9f9 !important; padding:6px 8px !important; }
+  .valor-card.main { background:#e8f5e9 !important; border-color:#4caf50 !important; }
+  .valor-card h4 { color:#555 !important; font-size:9px !important; }
+  .valor-value { color:#000 !important; font-size:12px !important; }
+  .valor-card.main .valor-value { color:#000 !important; }
   .kpi-card { border-color:#ccc !important; background:#f9f9f9 !important; min-width:0 !important; padding:6px 8px !important; flex:1 !important; }
   .kpi-label { color:#555 !important; font-size:9px !important; }
   .kpi-value { color:#000 !important; font-size:12px !important; }
@@ -563,7 +574,7 @@ function getPrintStyles() {
   .psf-mes-fecha { color:#333 !important; }
   .psf-mes-monto { color:#000 !important; }
   .psf-mes-total { color:#000 !important; border-top:1px dashed #333 !important; }
-  table { font-size:7px !important; table-layout:fixed !important; width:100% !important; }
+  table { font-size:9pt !important; table-layout:fixed !important; width:100% !important; }
   colgroup .col-narrow { width:2% !important; }
   colgroup .col-cant { width:5% !important; }
   colgroup .col-um { width:4% !important; }
@@ -577,9 +588,8 @@ function getPrintStyles() {
   colgroup .col-total { width:10% !important; }
   colgroup .col-cajas { width:5% !important; }
   colgroup .col-tipo { width:6% !important; }
-  colgroup .col-cat { width:8% !important; }
   thead th { background:#333 !important; color:white !important; padding:3px 2px !important; font-size:6.5px !important; }
-  tbody td { border-color:#ccc !important; padding:3px 2px !important; font-size:7px !important; }
+  tbody td { border-color:#ccc !important; padding:3px 2px !important; font-size:9pt !important; }
   tbody tr:nth-child(even) { background:#f5f5f5 !important; }
   tbody tr { display:table-row !important; }
   tfoot td { border-color:#000 !important; padding:4px 2px !important; font-size:8px !important; }
@@ -629,7 +639,7 @@ export const buildCronogramaHTML = (data) => {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="author" content="ccusi - G360 Order System">
   <meta name="generator" content="G360 Order XLSX">
-  <title>Pedido ${numeroPedido || ''} - Distribución</title>
+  <title>Pedido ${escapeHtml(numeroPedido || '')} - Distribución</title>
   <style>
     /* ===== TEMA CLARO/OSCURO ===== */
     ${getThemeStyles()}
@@ -689,26 +699,33 @@ export const buildCronogramaHTML = (data) => {
     /* ===== CONTENIDO ===== */
     .container { max-width:1100px; margin:0 auto; padding:24px; }
     .header { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:24px; padding-bottom:16px; border-bottom:2px solid var(--g360-accent); }
-    .header h1 { font-size:calc(var(--text-3xl) + 2px); color:var(--g360-accent); margin-bottom:4px; }
+    .header h1 { font-size:calc(var(--text-3xl) + 2px); color:var(--g360-accent-bright); margin-bottom:4px; }
     .header-meta { font-size:var(--text-sm); color:var(--g360-muted); display:flex; gap:16px; flex-wrap:wrap; margin-top:4px; }
     .badge { background:var(--g360-accent); color:white; padding:6px 16px; border-radius:20px; font-size:var(--text-sm); font-weight:var(--fw-bold); text-transform:uppercase; letter-spacing:1px; }
     .badge-nueva { background:#2563eb; color:white; border:1px solid #3b82f6; }
     .badge-tradicional { background:#f59e0b; color:#1e293b; border:1px solid #fbbf24; }
     .section { margin-bottom:28px; }
-    .section-title { font-size:var(--text-lg); font-weight:var(--fw-bold); color:var(--g360-accent); text-transform:uppercase; letter-spacing:1px; margin-bottom:16px; padding-bottom:8px; border-bottom:1px solid var(--g360-border); }
+    .section-title { font-size:var(--text-lg); font-weight:var(--fw-bold); color:var(--g360-accent-bright); text-transform:uppercase; letter-spacing:1px; margin-bottom:16px; padding-bottom:8px; border-bottom:1px solid var(--g360-border); }
     .client-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:12px; }
     .client-item { background:var(--g360-surface); padding:14px 16px; border-radius:10px; border:1px solid var(--g360-border); }
     .client-item label { color:var(--g360-muted); font-size:var(--text-2xs); text-transform:uppercase; letter-spacing:1px; display:block; margin-bottom:4px; font-weight:var(--fw-semibold); }
     .client-item span { font-size:var(--text-base); font-weight:var(--fw-semibold); }
     .kpis { display:flex; gap:8px; margin-bottom:20px; overflow-x:auto; }
     .kpi-card { flex:0 0 auto; min-width:140px; background:var(--g360-surface); border-radius:8px; padding:12px 16px; border:1px solid var(--g360-border); text-align:center; }
-    .kpi-label { font-size:var(--text-2xs); color:var(--g360-muted); text-transform:uppercase; letter-spacing:1px; margin-bottom:4px; }
+    .kpi-label { font-size:0.75rem; color:var(--g360-muted); text-transform:uppercase; letter-spacing:1px; margin-bottom:4px; }
     .kpi-value { font-size:var(--text-lg); font-weight:var(--fw-bold); color:var(--g360-accent); }
     .kpi-card.accent { background:linear-gradient(135deg,rgba(var(--accent-rgb),0.125),rgba(var(--accent-rgb),0.063)); border:2px solid var(--g360-accent); }
     .kpi-card.warning { background:linear-gradient(135deg,rgba(245,158,11,0.1),rgba(245,158,11,0.05)); border:2px solid var(--g360-warning); }
     .kpi-card.warning .kpi-value { color:var(--g360-warning); }
     .kpi-card.info { background:linear-gradient(135deg,rgba(96,165,250,0.1),rgba(96,165,250,0.05)); border:1px solid var(--g360-info); }
     .kpi-card.info .kpi-value { color:var(--g360-info); font-size:var(--text-xs); }
+    .valor-row { display:flex; gap:12px; margin-bottom:12px; flex-wrap:wrap; }
+    .valor-row.stock .valor-card { border-left:3px solid var(--g360-info); }
+    .valor-card { flex:1; min-width:150px; background:var(--g360-surface); border:1px solid var(--g360-border); border-radius:10px; padding:12px 16px; }
+    .valor-card.main { border:2px solid var(--g360-accent); background:linear-gradient(135deg,rgba(var(--accent-rgb),0.125),rgba(var(--accent-rgb),0.063)); }
+    .valor-card h4 { font-size:0.75rem; color:var(--g360-muted); text-transform:uppercase; letter-spacing:0.5px; margin:0 0 6px; font-weight:600; }
+    .valor-value { font-size:var(--text-lg); font-weight:var(--fw-bold); color:var(--g360-text); }
+    .valor-card.main .valor-value { color:var(--g360-accent); font-size:var(--text-xl); }
     .totals-row { display:flex; gap:12px; margin-bottom:24px; flex-wrap:wrap; }
     .total-card { background:var(--g360-surface); padding:18px; border-radius:12px; flex:1; min-width:160px; text-align:center; border:1px solid var(--g360-border); }
     .total-card.main { background:linear-gradient(135deg,rgba(var(--accent-rgb),0.125),rgba(var(--accent-rgb),0.063)); border:2px solid var(--g360-accent); }
@@ -774,9 +791,8 @@ export const buildCronogramaHTML = (data) => {
     colgroup .col-total { width:10%; }
     colgroup .col-cajas { width:6%; }
     colgroup .col-tipo { width:7%; }
-    colgroup .col-cat { width:6%; }
     thead { background:var(--g360-surface); }
-    thead th { padding:8px 5px; font-size:9px; font-weight:700; color:var(--g360-muted); text-transform:uppercase; letter-spacing:0.4px; border-bottom:2px solid var(--g360-accent); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; vertical-align:middle; user-select:none; }
+    thead th { padding:8px 5px; font-size:12px; font-weight:700; color:var(--g360-muted); text-transform:uppercase; letter-spacing:0.4px; border-bottom:2px solid var(--g360-accent); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; vertical-align:middle; user-select:none; }
     thead th[onclick] { cursor:pointer; transition:color 0.15s, background 0.15s; }
     thead th[onclick]:hover { color:var(--g360-accent); background:rgba(0,208,132,0.08); }
     .th-center { text-align:center; }

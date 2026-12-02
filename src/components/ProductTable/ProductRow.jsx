@@ -27,33 +27,6 @@ export const ProductRow = (props) => {
     return <span class="badge" style={{ background: `${color}20`, color, border: `1px solid ${color}40`, padding: '2px 8px', "border-radius": '4px', "font-size": '11px', "font-weight": 600 }}>{estado}</span>
   }
 
-  // Badges de estado del catálogo enriquecido (API v2)
-  // Se muestran máximo 2 + un indicador "+N" para no saturar la celda Est:
-  // el detalle completo va en el title (tooltip al hacer hover).
-  const MAX_BADGES = 2
-  const badgeEstadoCatalogo = () => {
-    const badges = []
-    if (p.descontinuado === true) badges.push({ t: 'DESCONT', c: 'ef4444' })
-    if (p.cotizable === false) badges.push({ t: 'NO COT', c: 'ef4444' })
-    if (p.vigente === false) badges.push({ t: 'NO VIG', c: 'f59e0b' })
-    if (p.por_activar === true) badges.push({ t: 'ACTIVAR', c: 'f59e0b' })
-    if (p.en_guia === false) badges.push({ t: 'GUÍA', c: '94a3b8' })
-    if (p.compromiso === true) badges.push({ t: 'COMPROM', c: '3b82f6' })
-    if (badges.length === 0) return null
-    const visibles = badges.slice(0, MAX_BADGES)
-    const resto = badges.slice(MAX_BADGES)
-    const title = badges.map(b => b.t).join(' · ')
-    return (
-      <span class="cat-badges" title={title}>
-        <For each={visibles}>{(b) => (
-          <span class="cat-badge" style={{ background: `${b.c}20`, color: b.c, border: `1px solid ${b.c}40` }}>{b.t}</span>
-        )}</For>
-        <Show when={resto.length > 0}>
-          <span class="cat-badge cat-badge-more">+{resto.length}</span>
-        </Show>
-      </span>
-    )
-  }
 
   return (
     <tr class="fade-in-up">
@@ -82,7 +55,7 @@ export const ProductRow = (props) => {
 
       {/* Línea (importante: se marcó fija en columns.js, no se puede ocultar) */}
       <Show when={visible('linea')}>
-        <td class="row-linea text-center">{p.linea || '-'}</td>
+        <td class="row-linea text-center">{p.lineaId || (p.linea ? (String(p.linea).match(/^([A-Z0-9]+)\s*-\s*/)?.[1] || p.linea) : '-')}</td>
       </Show>
 
       <Show when={visible('precioUnitario')}>
@@ -122,9 +95,6 @@ export const ProductRow = (props) => {
         <td class="badge-cell">{badgeLinea()}</td>
       </Show>
 
-      <Show when={visible('estadoCatalogo')}>
-        <td class="badge-cell">{badgeEstadoCatalogo()}</td>
-      </Show>
     </tr>
   )
 }

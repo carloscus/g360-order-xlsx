@@ -22,6 +22,9 @@
   --g360-text-inverse: light-dark(#ffffff, #0b1220);
   --g360-accent: #2563eb;
   --g360-accent-strong: light-dark(#2563eb, #1d4ed8);
+  --g360-accent-dark: light-dark(#004d40, #004d40);
+  --g360-purple: light-dark(#8b5cf6, #8b5cf6);
+  --g360-teal: light-dark(#14b8a6, #14b8a6);
   --g360-accent-bright: light-dark(#2563eb, #60a5fa);
   --g360-accent-soft: rgba(37, 99, 235, 0.12);
   --g360-accent-hover: light-dark(#2563eb, #60a5fa);

@@ -13,4 +13,5 @@ export const STORAGE_KEYS = {
   HISTORIAL: 'g360_historial',
   CUOTAS_PERSIST: 'g360_cuotas_persist',
   THEME_DARK: 'g360_theme_dark',
+  SIDEBAR_COLLAPSED: 'g360_sidebar_collapsed',
 }

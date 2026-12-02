@@ -26,6 +26,15 @@ describe('desgloseCajas', () => {
     expect(r.cajas).toBe(0)
     expect(r.unidadesSueltas).toBe(100)
   })
+
+  it('calcula cajas equivalentes como decimal (2 decimales)', () => {
+    // 750 / 50 = 15.00
+    expect(calculos.logistica.desglose(750, 50).cajasEquivalentes).toBe(15)
+    // 524 / 144 = 3.6388... → 3.64
+    expect(calculos.logistica.desglose(524, 144).cajasEquivalentes).toBe(3.64)
+    // 100 / 0 → divide por 1 = 100
+    expect(calculos.logistica.desglose(100, 0).cajasEquivalentes).toBe(100)
+  })
 })
 
 describe('valorVenta', () => {
@@ -65,5 +74,14 @@ describe('totales del pedido', () => {
     expect(t.subtotal).toBe(1500)
     // 1500 * 1.18 = 1770
     expect(Math.round(t.totalIGV * 100) / 100).toBe(1770)
+  })
+
+  it('suma el total de cajas equivalentes', () => {
+    const prods = [
+      { cajasEquivalentes: 15.5, cajas: 15, cajasCompletas: 15, unidadesSueltas: 0 },
+      { cajasEquivalentes: 3.64, cajas: 4, cajasCompletas: 3, unidadesSueltas: 92 }
+    ]
+    const t = calculos.pedido.totales(prods)
+    expect(Math.round(t.totalCajasEquivalentes * 100) / 100).toBe(19.14)
   })
 })

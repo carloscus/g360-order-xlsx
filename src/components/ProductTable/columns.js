@@ -29,7 +29,6 @@ export const COLUMNS = [
   { key: 'totalVenta', label: 'Total Venta', unit: '(S/.)', align: 'right', sortable: true, type: 'num' },
   { key: 'cajas', label: 'Cajas', unit: '(BX)', align: 'center', sortable: true, type: 'num' },
   { key: 'tipo', label: 'Est. línea', unit: '', align: 'center', sortable: false },
-  { key: 'estadoCatalogo', label: 'Est', unit: '(cat)', align: 'center', sortable: false },
 ]
 
 /** Todas las columnas visibles por defecto. */

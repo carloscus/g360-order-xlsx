@@ -20,37 +20,17 @@ export const useClientes = () => {
     setCargando(true)
     setError(null)
 
+    // Clientes tienen 4-5 digitos en su mayoria: una sola query combinando
+    // coincidencia exacta (con/sin ceros) + parcial para minimizar roundtrips.
     debounceTimer = setTimeout(async () => {
       try {
         const term = termino.trim()
-        
-        // Primero: buscar coincidencia exacta en id_cliente (con ceros)
-        const { data: exactMatch, error: err1 } = await supabase
-          .from('ventas')
-          .select('id_cliente, doc_cliente, nom_cliente, id_vendedor, nom_vendedor')
-          .eq('id_cliente', term.padStart(8, '0'))
-          .limit(1)
-
-        if (err1) throw err1
-
-        if (exactMatch && exactMatch.length > 0) {
-          // Encontró coincidencia exacta
-          const seen = new Set()
-          const unicos = exactMatch.filter(row => {
-            if (seen.has(row.id_cliente)) return false
-            seen.add(row.id_cliente)
-            return true
-          })
-          setResultados(unicos)
-          setCargando(false)
-          return
-        }
-
-        // Si no, buscar por RUC o código parcial
+        const padded6 = term.padStart(6, '0')
+        const padded8 = term.padStart(8, '0')
         const { data, error: err } = await supabase
           .from('ventas')
           .select('id_cliente, doc_cliente, nom_cliente, id_vendedor, nom_vendedor')
-          .or(`doc_cliente.ilike.%${term}%,id_cliente.ilike.%${term}%`)
+          .or(`id_cliente.eq.${padded6},id_cliente.eq.${padded8},id_cliente.eq.${term},doc_cliente.ilike.%${term}%,id_cliente.ilike.%${term}%`)
           .limit(10)
 
         if (err) throw err
@@ -70,7 +50,7 @@ export const useClientes = () => {
       } finally {
         setCargando(false)
       }
-    }, 300)
+    }, 150)
   }
 
   const limpiar = () => {

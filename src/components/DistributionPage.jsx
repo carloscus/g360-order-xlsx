@@ -4,6 +4,7 @@ import { usePedido, loadFromStorage, setTareaPendiente, loadErpTexto } from '../
 import { ERPParserService } from '../services/erpParser'
 import { ProductTable } from './ProductTable'
 import { SubtotalCard, TotalIGVCard, AvailableTotalCard } from './TotalsPanel'
+import { KpiCard } from './KpiCard'
 import { PaymentSplit } from './PaymentSplit'
 import { useTheme } from '../context/ThemeContext'
 import { useCatalogo } from '../hooks/useCatalogo'
@@ -11,6 +12,7 @@ import { getAgentesSkill } from '../core/g360-skill-agentes'
 import initialData from '../data/initialData.json'
 import { CHART_COLORS } from '../constants/sharedConstants'
 import { generarXLSX } from '../utils/xlsxGenerator'
+import { formatNumero } from '../utils/formatters'
 
 
 import { STORAGE_KEYS } from '../constants/storage'
@@ -33,6 +35,7 @@ const procesarProducto = (p, enriquecerProductoFn, calculos) => {
     cajas: desglose.cajas,
     cajasCompletas: desglose.cajasCompletas,
     unidadesSueltas: desglose.unidadesSueltas,
+    cajasEquivalentes: desglose.cajasEquivalentes,
     pesoTotal
   }
 }
@@ -52,6 +55,10 @@ export const DistributionPage = () => {
   })()
   const [cuotas, setCuotas] = createSignal(cuotasIniciales)
   const [filterStock, setFilterStock] = createSignal(false)
+  const [showAnalisis, setShowAnalisis] = createSignal(false)
+  const [showEnvio, setShowEnvio] = createSignal(false)
+  const [showDesglose, setShowDesglose] = createSignal(false)
+  const [activeTab, setActiveTab] = createSignal('linea')
 
   // Sincronizar cuotas cuando cambie el pedido global (ej: al cargar del historial)
   createEffect(() => {
@@ -114,8 +121,29 @@ export const DistributionPage = () => {
     return calculos.pedido.consolidado(productosFiltrados)
   })
 
+  // Productos con stock (disponible para envio)
+  const productosConStock = createMemo(() => productosCalculados().filter(p => p.estadoStock !== 'Agotado'))
+
+  const datosDisponibles = createMemo(() => {
+    if (!productosConStock().length) return { totales: { totalIGV: 0, totalDisponible: 0, subtotal: 0, productosDisponibles: 0, productosAgotados: 0 }, totalGeneral: { cajas: 0, cajasCompletas: 0, unidadesSueltas: 0, peso: 0 } }
+    return calculos.pedido.consolidado(productosConStock())
+  })
+
+  // Productos que se muestran en la tabla: respeta el filtro de stock cuando está activo
+  const productosParaTabla = createMemo(() => {
+    const prods = productosCalculados()
+    if (!filterStock() || prods.length === 0) return prods
+    return prods.filter(p => p.estadoStock !== 'Agotado')
+  })
+
+  const totalUnidadesFiltradas = createMemo(() => {
+    const prods = filterStock()
+      ? productosCalculados().filter(p => p.estadoStock !== 'Agotado')
+      : productosCalculados()
+    return prods.reduce((s, p) => s + (p.cantidad || 0), 0)
+  })
+
   // Agrupar productos por estadoLinea (NUEVA / TRADICIONAL)
-  // Usa la misma fuente que el butterfly (datosFiltrados) para mantener consistencia
   const datosEstadoLinea = createMemo(() => {
     const prods = filterStock() 
       ? productosCalculados().filter(p => p.estadoStock !== 'Agotado')
@@ -147,24 +175,19 @@ export const DistributionPage = () => {
 
   const formatSoles = (n) => 'S/ ' + (n || 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-  const handlePrintA4 = () => {
-    const cliente = getCliente()
-    const ruc = getRuc()
-    const numeroPedido = getNumeroPedido()
-
-    if (!cliente && !ruc && !numeroPedido) {
-      alert('Faltan datos del cliente. Complete los datos en la página principal.')
-      return
-    }
-
-    const productos = getProductos()
-    if (!productos || productos.length === 0) {
-      alert('No hay productos para generar el cronograma.')
-      return
-    }
-
-    window.print()
-  }
+  // Cuotas pendientes / pagadas a partir de las cuotas programadas
+  const cuotasPendientes = createMemo(() =>
+    cuotas().filter(c => c.estado === 'pendiente').reduce((s, c) => s + (c.monto || 0), 0)
+  )
+  const cuotasPagadas = createMemo(() =>
+    cuotas().filter(c => c.estado === 'pagado').reduce((s, c) => s + (c.monto || 0), 0)
+  )
+  const rangoFechas = createMemo(() => {
+    const cs = cuotas()
+    if (!cs.length) return '—'
+    const fechas = cs.map(c => c.fecha).sort()
+    return `${fechas[0]} → ${fechas[fechas.length - 1]}`
+  })
 
   // UX: Memorizar máximos para el gráfico de barras fuera del bucle For
   const maxMonto = createMemo(() => 
@@ -190,301 +213,355 @@ export const DistributionPage = () => {
         }
       >
         <div class="distribution-page">
-          <div class="distribution-header">
-            <h1>📅 PROGRAMACIÓN DE LETRAS</h1>
-          </div>
-
-          <div class="distribution-content">
-            <div class="preview-client-section">
-              <h2>📋 PERFIL DEL CLIENTE</h2>
-              <div class="client-info-grid">
-                <div class="info-item">
-                  <label>Razón Social:</label>
-                  <span>{getCliente() || 'No especificado'}</span>
-                </div>
-                <div class="info-item">
-                  <label>RUC/DNI:</label>
-                  <span>{getRuc() || 'No especificado'}</span>
-                </div>
-                <div class="info-item">
-                  <label>ID Pedido:</label>
-                  <span>{getNumeroPedido() || 'No especificado'}</span>
-                </div>
-                <div class="info-item">
-                  <label>Consultor Comercial:</label>
-                  <span>{getVendedor() || 'No especificado'}</span>
-                </div>
-                <Show when={getEmailVendedor()}>
-                  <div class="info-item">
-                    <label>Contacto Email:</label>
-                    <span>{getEmailVendedor()}</span>
-                  </div>
-                </Show>
-                <Show when={getTelefonoVendedor()}>
-                  <div class="info-item">
-                    <label>Contacto Teléfono:</label>
-                    <span>{getTelefonoVendedor()}</span>
-                  </div>
-                </Show>
-              </div>
+          {/* 1. HEADER / DATOS DEL CLIENTE */}
+          <div class="dist-section dist-section-accent">
+            <div class="dist-section-head">
+              <h2>📋 DATOS DEL CLIENTE</h2>
             </div>
-
-            <div class="preview-totals-section">
-              <h2>📊 VALORIZACIÓN Y STOCK</h2>
-              <div class="totals-cards-preview">
-                <SubtotalCard subtotal={datosFiltrados().totales.subtotal} />
-                <TotalIGVCard totalIGV={datosFiltrados().totales.totalIGV} />
-                <AvailableTotalCard totalDisponible={datosFiltrados().totales.totalDisponible} totalIGV={datosFiltrados().totales.totalIGV} />
+            <div class="client-info-grid">
+              <div class="info-item">
+                <label>Razón Social:</label>
+                <span>{getCliente() || 'No especificado'}</span>
               </div>
-            </div>
-
-            <PaymentSplit totalAmount={datosFiltrados().totales.totalIGV} onChange={handleCuotasChange} />
-
-            <div class="preview-analytics-section">
-              <h2>📊 ANÁLISIS Y SEGMENTACIÓN</h2>
-              
-              <div class="dist-kpi-grid">
-                <div class="dist-kpi-card green">
-                  <div class="dist-kpi-label">💰 Valor Neto Est.</div>
-                  <div class="dist-kpi-value">{formatSoles(datosFiltrados().subtotal)}</div>
+              <div class="info-item">
+                <label>RUC/DNI:</label>
+                <span>{getRuc() || 'No especificado'}</span>
+              </div>
+              <div class="info-item">
+                <label>ID Pedido:</label>
+                <span>{getNumeroPedido() || 'No especificado'}</span>
+              </div>
+              <div class="info-item">
+                <label>Consultor Comercial:</label>
+                <span>{getVendedor() || 'No especificado'}</span>
+              </div>
+              <Show when={getEmailVendedor()}>
+                <div class="info-item">
+                  <label>Contacto Email:</label>
+                  <span>{getEmailVendedor()}</span>
                 </div>
-<div class="dist-kpi-card blue">
-                   <div class="dist-kpi-label">📦 Cajas Totales</div>
-                   <div class="dist-kpi-value">
-                     <Show when={(datosFiltrados().totalGeneral.cajasCompletas || 0) > 0}>
-                       {datosFiltrados().totalGeneral.cajasCompletas} BX
-                       <Show when={datosFiltrados().totalGeneral.unidadesSueltas > 0}>
-                         <span style={{ "font-size": '0.75em', "margin-left": '4px', color: 'var(--g360-warning)' }}>+ {datosFiltrados().totalGeneral.unidadesSueltas} und</span>
-                       </Show>
-                     </Show>
-                     <Show when={(datosFiltrados().totalGeneral.cajasCompletas || 0) === 0}>
-                       {datosFiltrados().totalGeneral.unidadesSueltas} und
-                     </Show>
-                   </div>
-                 </div>
-                <div class="dist-kpi-card amber">
-                  <div class="dist-kpi-label">⚖️ Masa Logística</div>
-                  <div class="dist-kpi-value">{(datosFiltrados().totalGeneral.peso || 0).toFixed(0)} kg</div>
-                </div>
-                <div class="dist-kpi-card pink">
-                  <div class="dist-kpi-label">💳 Total a Financiar</div>
-                  <div class="dist-kpi-value">{formatSoles(datosFiltrados().totales.totalIGV)}</div>
-                </div>
-              </div>
-              
-              <div style={{ "font-size": 'var(--text-xs)', color: 'var(--g360-info)', "margin-top": '4px', "display": 'flex', "align-items": 'center', gap: '6px' }}>
-                <span style={{ "font-size": '1rem' }}>ℹ️</span>
-                <span>Peso producto. Para envío real considerar +2% por empaque/caja.</span>
-              </div>
-
-              <div class="dist-filter-row">
-                <button
-                  onClick={() => setFilterStock(!filterStock())}
-                  class={`dist-filter-btn${filterStock() ? ' active' : ''}`}
-                >
-                  {filterStock() ? '✅ Solo con stock' : '📦 Todo el pedido'}
-                </button>
-                <button
-                  onClick={handlePrintA4}
-                  class="dist-print-btn"
-                >
-                  🖨️ Imprimir A4
-                </button>
-                <Show when={filterStock()}>
-                  <span class="dist-filter-hint">
-                    ⓘ Solo aplica a estadísticas (KPIs, gráficos). La tabla muestra todo el pedido.
-                  </span>
-                </Show>
-              </div>
-
-              <div class="dist-butterfly-section">
-                <div class="dist-butterfly-title">📊 Distribución por Línea</div>
-                
-                <div>
-                  <div class="dist-butterfly-header">
-                    <div class="dist-butterfly-header-col left">
-                      <span>💰 VALOR (S/)</span>
-                    </div>
-                    <div class="dist-butterfly-header-col center">
-                      <span>LÍNEA</span>
-                    </div>
-                    <div class="dist-butterfly-header-col right">
-                      <span>📦 VOLUMEN (BX - KG)</span>
-                    </div>
-                  </div>
-                  
-                  <For each={datosFiltrados().datosLinea}>
-                    {(d, idx) => {
-                      const barMaxWidth = 200
-                      const montoBarWidth = () => (d.monto / maxMonto()) * barMaxWidth
-                      const cajasBarWidth = () => (d.cajas / maxCajas()) * barMaxWidth
-                      
-                      return (
-                        <div class={`dist-butterfly-row${idx() % 2 === 0 ? ' even' : ''}`}>
-                          <div class="dist-butterfly-left">
-                            <div>
-                              <div class="dist-butterfly-value">{formatSoles(d.monto)}</div>
-                              <div class="dist-butterfly-pct">({d.porcentaje.toFixed(2)}%)</div>
-                            </div>
-                            <div class="dist-butterfly-bar-left" style={{ width: `${montoBarWidth()}px`, background: `linear-gradient(90deg, transparent, ${CHART_COLORS[idx() % CHART_COLORS.length]})` }}></div>
-                          </div>
-                          
-                          <div class="dist-butterfly-center">
-                            <div class="dist-butterfly-name" style={{ background: CHART_COLORS[idx() % CHART_COLORS.length] }}>
-                              {d.linea}
-                            </div>
-                          </div>
-                          
-                          <div class="dist-butterfly-right">
-                            <div class="dist-butterfly-bar-right" style={{ width: `${cajasBarWidth()}px`, background: `linear-gradient(90deg, ${CHART_COLORS[idx() % CHART_COLORS.length]}, transparent)` }}></div>
-                            <div>
-                              <div class="dist-butterfly-cajas">
-                                <Show when={d.cajasCompletas > 0}>
-                                  <span style={{ color: 'var(--g360-accent)', "font-weight": 'bold' }}>{d.cajasCompletas}</span>
-                                  <span style={{ "font-size": '0.75em', "margin-left": '2px', opacity: 0.7 }}>BX</span>
-                                  <Show when={d.unidadesSueltas > 0}>
-                                    <span style={{ "font-size": '0.75em', "margin-left": '4px', color: 'var(--g360-warning)' }}>+ {d.unidadesSueltas} und</span>
-                                  </Show>
-                                </Show>
-                                <Show when={d.cajasCompletas === 0}>
-                                  <span style={{ color: 'var(--g360-muted)', "font-size": '0.85em' }}>{d.unidadesSueltas} und</span>
-                                </Show>
-                              </div>
-                              <div class="dist-butterfly-peso">{d.peso.toFixed(1)} kg ({((d.cajas / datosFiltrados().totalGeneral.cajas) * 100).toFixed(2)}%)</div>
-                            </div>
-                          </div>
-                        </div>
-                      )
-                    }}
-                  </For>
-                  
-                  <div class="dist-butterfly-total">
-                    <div class="dist-butterfly-total-left">
-                      <div class="dist-butterfly-total-value">{formatSoles(datosFiltrados().subtotal)}</div>
-                      <div class="dist-butterfly-total-label">Total S/ (100%)</div>
-                    </div>
-                    <div class="dist-butterfly-total-center">
-                      <span class="dist-butterfly-total-value" style={{ color: 'var(--g360-accent)', "font-size": 'var(--g360-font-sm)' }}>TOTAL</span>
-                    </div>
-                    <div class="dist-butterfly-total-right">
-                      <div class="dist-butterfly-total-value">
-                      <Show when={(datosFiltrados().totalGeneral.cajasCompletas || 0) > 0}>
-                        {datosFiltrados().totalGeneral.cajasCompletas} BX
-                        <Show when={datosFiltrados().totalGeneral.unidadesSueltas > 0}>
-                          <span style={{ "font-size": '0.85em', "margin-left": '4px', color: 'var(--g360-warning)' }}>+ {datosFiltrados().totalGeneral.unidadesSueltas} und</span>
-                        </Show>
-                      </Show>
-                      <Show when={(datosFiltrados().totalGeneral.cajasCompletas || 0) === 0}>
-                        {datosFiltrados().totalGeneral.unidadesSueltas} und
-                      </Show>
-                      | {datosFiltrados().totalGeneral.peso.toFixed(1)} kg
-                    </div>
-                      <div class="dist-butterfly-total-label">Total Volumen (100%)</div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div class="dist-categories-section">
-                <div class="dist-categories-inner">
-                  <span class="dist-category-label">📂 CATEGORÍAS:</span>
-                  
-                  <For each={datosFiltrados().datosCategoria}>
-                    {(cat, idx) => {
-                      const color = CHART_COLORS[idx() % CHART_COLORS.length]
-                      return (
-                        <span class="dist-category-badge" style={{ background: `${color}15`, border: `1px solid ${color}40` }}>
-                          <span class="dist-category-dot" style={{ background: color }}></span>
-                          <span class="dist-category-name">{cat.categoria}</span>
-                          <span class="dist-category-pct" style={{ color }}>{cat.porcentaje.toFixed(2)}%</span>
-                          <span class="dist-category-sep">•</span>
-                          <span class="dist-category-monto">{formatSoles(cat.monto)}</span>
-                          <span class="dist-category-sep">•</span>
-                          <span class="dist-category-bx">
-                            <Show when={cat.cajasCompletas > 0}>
-                              <b style={{ color: 'var(--g360-accent)' }}>{cat.cajasCompletas}</b>
-                              <span style={{ "font-size": '0.75em', "margin-left": '2px', opacity: 0.7 }}>BX</span>
-                              <Show when={cat.unidadesSueltas > 0}>
-                                <span style={{ "font-size": '0.75em', "margin-left": '4px', color: 'var(--g360-warning)' }}>+ {cat.unidadesSueltas} und</span>
-                              </Show>
-                            </Show>
-                            <Show when={cat.cajasCompletas === 0}>
-                              <span style={{ color: 'var(--g360-muted)', "font-size": '0.85em' }}>{cat.unidadesSueltas} und</span>
-                            </Show>
-                          </span>
-                        </span>
-                      )
-                    }}
-                  </For>
-                  
-                  <span class="dist-category-total">
-                    <span class="dist-category-name">TOTAL</span>
-                    <span class="dist-category-monto">{formatSoles(datosFiltrados().subtotal)}</span>
-                    <span class="dist-category-sep">|</span>
-<span class="dist-category-bx">{datosFiltrados().totalGeneral.cajasCompletas || datosFiltrados().totalGeneral.cajas || 0} BX<Show when={datosFiltrados().totalGeneral.unidadesSueltas > 0}> + {datosFiltrados().totalGeneral.unidadesSueltas} und</Show></span>
-                    <span class="dist-category-bx">{datosFiltrados().totalGeneral.peso.toFixed(1)} kg</span>
-                  </span>
-                </div>
-              </div>
-
-              {/* Sección de Estado de Línea (NUEVA / TRADICIONAL) */}
-              <Show when={datosEstadoLinea().length > 0}>
-                <div class="dist-categories-section" style={{ "margin-top": '8px' }}>
-                  <div class="dist-categories-inner">
-                    <span class="dist-category-label">🏷️ ESTADO LÍNEA:</span>
-                    
-                    <For each={datosEstadoLinea()}>
-                      {(d) => {
-                        const color = d.color || '#6b7280'
-                        return (
-                          <span class="dist-category-badge" style={{ 
-                            background: `${color}15`, 
-                            border: `1px solid ${color}40`,
-                            padding: '6px 14px'
-                          }}>
-                            <span class="dist-category-dot" style={{ background: color }}></span>
-                            <span class="dist-category-name" style={{ color }}>{d.estado}</span>
-                            <span class="dist-category-pct" style={{ color }}>{d.porcentaje.toFixed(2)}%</span>
-                            <span class="dist-category-sep">•</span>
-                            <span class="dist-category-monto">{formatSoles(d.valorTotal)}</span>
-                            <span class="dist-category-sep">•</span>
-                            <span class="dist-category-bx">{d.cantidad} prod.</span>
-                            <span class="dist-category-sep">•</span>
-                            <Show when={d.cajasCompletas > 0}>
-                              <span>{d.cajasCompletas} BX</span>
-                              <Show when={d.unidadesSueltas > 0}> + {d.unidadesSueltas} und</Show>
-                            </Show>
-                            <Show when={d.cajasCompletas === 0}>
-                              <span>{d.unidadesSueltas} und</span>
-                            </Show>
-                          </span>
-                        )
-                      }}
-                    </For>
-                    
-                    <span class="dist-category-total">
-                      <span class="dist-category-name">TOTAL</span>
-                      <span class="dist-category-monto">{formatSoles(datosFiltrados().subtotal)}</span>
-                      <span class="dist-category-sep">|</span>
-<span class="dist-category-bx">{datosFiltrados().totalGeneral.cajasCompletas || datosFiltrados().totalGeneral.cajas || 0} BX<Show when={datosFiltrados().totalGeneral.unidadesSueltas > 0}> + {datosFiltrados().totalGeneral.unidadesSueltas} und</Show></span>
-                      <span class="dist-category-bx">{datosFiltrados().totalGeneral.peso.toFixed(1)} kg</span>
-                    </span>
-                  </div>
+              </Show>
+              <Show when={getTelefonoVendedor()}>
+                <div class="info-item">
+                  <label>Contacto Teléfono:</label>
+                  <span>{getTelefonoVendedor()}</span>
                 </div>
               </Show>
             </div>
+          </div>
 
-            <div class="preview-table-section">
-              <h3>📦 DETALLE DE PARTIDAS ({productosCalculados().length})</h3>
-              <div class="table-wrapper">
-                <ProductTable productos={productosCalculados()} totales={datosFiltrados().totales} />
+          {/* 1. DISPONIBLE PARA ENVÍO — colapsable, por defecto cerrado */}
+          <div class="dist-section dist-section-success" style={{ "border-left": "4px solid var(--g360-success)" }}>
+            <div class="dist-section-head collapsable" onClick={() => setShowEnvio(v => !v)}>
+              <h2>DISPONIBLE PARA ENVÍO (solo con stock)</h2>
+              <span class="dist-toggle">{showEnvio() ? '▲' : '▼'}</span>
+            </div>
+            <Show when={showEnvio()}>
+              {/* Fila 1 — Monetarios (destacados) */}
+              <div class="kpi-grid">
+                <KpiCard label="Subtotal disponible" value={`S/ ${formatNumero(datosDisponibles().totales.subtotal || 0)}`} variant="default" />
+                <KpiCard label="Total c/IGV disponible" value={`S/ ${formatNumero(datosDisponibles().totales.totalIGV || 0)}`} variant="success" large />
+                <KpiCard label="Peso disponible" value={`${(datosDisponibles().totalGeneral.peso || 0).toFixed(0)} kg`} variant="info" />
               </div>
+              {/* Fila 2 — Logística (secundarios) */}
+              <div class="kpi-grid">
+                <KpiCard label="Cajas disponibles" value={datosDisponibles().totales.totalCajasCompletas || 0} variant="success" />
+                <KpiCard label="Total unidades" value={productosConStock().reduce((s, p) => s + (p.cantidad || 0), 0)} variant="default" />
+                <KpiCard label="Disponibles / Agotados" value={`${datosDisponibles().totales.productosDisponibles || 0} / ${datosDisponibles().totales.productosAgotados || 0}`} variant="error" />
+              </div>
+            </Show>
+          </div>
+
+          {/* 2. VALORIZACIÓN DEL PEDIDO — 2 filas + toggle desglose */}
+          <div class="dist-section dist-section-accent">
+            <div class="dist-section-head">
+              <h2>VALORIZACIÓN DEL PEDIDO</h2>
+            </div>
+            {/* Fila 1 — Monetarios (destacados) */}
+            <div class="kpi-grid">
+              <KpiCard label="Subtotal" value={`S/ ${formatNumero(datosFiltrados().totales.subtotal || 0)}`} variant="default" />
+              <KpiCard label="IGV" value={`S/ ${formatNumero(datosFiltrados().totales.igv || 0)}`} variant="warning" />
+              <KpiCard label="Total con IGV" value={`S/ ${formatNumero(datosFiltrados().totales.totalIGV || 0)}`} variant="accent" large />
+            </div>
+            {/* Fila 2 — Logística (secundarios) */}
+            <div class="kpi-grid">
+              <KpiCard label="Cajas completas" value={datosFiltrados().totales.totalCajasCompletas || 0} variant="success" />
+              <KpiCard label="Cajas (aprox)" value={`≈ ${(datosFiltrados().totales.totalCajasEquivalentes || 0).toFixed(2)} BX`} variant="info" />
+              <KpiCard label="Total unidades" value={totalUnidadesFiltradas()} variant="default" />
+              <KpiCard label="Peso total" value={`${(datosFiltrados().totalGeneral.peso || 0).toFixed(0)} kg`} variant="info" />
+              <KpiCard label="Productos / Agotados" value={`${datosFiltrados().totales.productosTotal || 0} / ${datosFiltrados().totales.productosAgotados || 0}`} variant="error" />
             </div>
 
-            {/* El botón de exportar HTML está en el sidebar (guarda en bóveda + descarga) */}
+            <button type="button" class="kpi-toggle" onClick={() => setShowDesglose(v => !v)}>
+              {showDesglose() ? 'Ocultar desglose ▲' : 'Ver desglose ▼'}
+            </button>
+            <Show when={showDesglose()}>
+              {/* Estados de línea */}
+              <div class="kpi-grid">
+                <For each={datosEstadoLinea()}>
+                  {(e) => (
+                    <KpiCard label={e.estado} value={`S/ ${formatNumero(e.valorTotal || 0)} · ${e.porcentaje.toFixed(1)}%`} color={e.color} />
+                  )}
+                </For>
+              </div>
+              {/* Categorías (top 6 + Otros) */}
+              <div class="kpi-grid">
+                <For each={datosFiltrados().datosCategoria}>
+                  {(c) => (
+                    <KpiCard label={c.categoria} value={`S/ ${formatNumero(c.monto || 0)} · ${c.porcentaje.toFixed(1)}%`} variant="default" />
+                  )}
+                </For>
+              </div>
+            </Show>
           </div>
-        </div>
 
+          {/* 3. PROGRAMACIÓN DE LETRAS — barra compacta + calendario */}
+          <div class="dist-section dist-section-success">
+            <div class="dist-section-head">
+              <h2>📅 PROGRAMACIÓN DE LETRAS</h2>
+            </div>
+            <div class="letras-bar">
+              <span class="letras-item"><b>Total:</b> {formatSoles(datosFiltrados().totales.totalIGV)}</span>
+              <span class="letras-item"><b>Días:</b> {cuotas().length}</span>
+              <Show when={cuotas().length > 0}>
+                <span class="letras-item"><b>x Letra:</b> {formatSoles(datosFiltrados().totales.totalIGV / cuotas().length)}</span>
+              </Show>
+              <button type="button" class="letras-clear" onClick={() => handleCuotasChange([])}>Limpiar todo</button>
+            </div>
+            <PaymentSplit totalAmount={datosFiltrados().totales.totalIGV} onChange={handleCuotasChange} />
+          </div>
+
+          {/* 4. ANÁLISIS Y SEGMENTACIÓN — colapsable, toggle, tabs internos */}
+          <div class="dist-section dist-section-info">
+            <div class="dist-section-head collapsable" onClick={() => setShowAnalisis(v => !v)}>
+              <h2>📊 ANÁLISIS Y SEGMENTACIÓN</h2>
+              <span class="dist-toggle">{showAnalisis() ? '▲' : '▼'}</span>
+            </div>
+            <Show when={showAnalisis()}>
+              <div>
+                <div class="dist-tabs">
+                  <button
+                    type="button"
+                    class={`dist-tab${activeTab() === 'linea' ? ' dist-tab-active' : ''}`}
+                    onClick={() => setActiveTab('linea')}
+                  >
+                    Por Línea
+                  </button>
+                  <button
+                    type="button"
+                    class={`dist-tab${activeTab() === 'categoria' ? ' dist-tab-active' : ''}`}
+                    onClick={() => setActiveTab('categoria')}
+                  >
+                    Por Categoría
+                  </button>
+                  <button
+                    type="button"
+                    class={`dist-tab${activeTab() === 'estado' ? ' dist-tab-active' : ''}`}
+                    onClick={() => setActiveTab('estado')}
+                  >
+                    Por Estado
+                  </button>
+                </div>
+
+                <Show when={activeTab() === 'linea'}>
+                  <div>
+                    <div class="dist-butterfly-section">
+                      <div class="dist-butterfly-title">Distribución por Línea</div>
+                      <div>
+                        <div class="dist-butterfly-header">
+                          <div class="dist-butterfly-header-col left"><span>💰 VALOR (S/)</span></div>
+                          <div class="dist-butterfly-header-col center"><span>LÍNEA</span></div>
+                          <div class="dist-butterfly-header-col right"><span>📦 VOLUMEN (BX - KG)</span></div>
+                        </div>
+                        <For each={datosFiltrados().datosLinea}>
+                          {(d, idx) => {
+                            const barMaxWidth = 200
+                            const montoBarWidth = () => (d.monto / maxMonto()) * barMaxWidth
+                            const cajasBarWidth = () => (d.cajas / maxCajas()) * barMaxWidth
+                            return (
+                              <div class={`dist-butterfly-row${idx() % 2 === 0 ? ' even' : ''}`}>
+                                <div class="dist-butterfly-left">
+                                  <div class="dist-butterfly-value">{formatSoles(d.monto)}</div>
+                                  <div class="dist-butterfly-pct">({d.porcentaje.toFixed(2)}%)</div>
+                                  <div class="dist-butterfly-bar-left" style={{ width: `${montoBarWidth()}px`, background: `linear-gradient(90deg, transparent, ${CHART_COLORS[idx() % CHART_COLORS.length]})` }}></div>
+                                </div>
+                                <div class="dist-butterfly-center">
+                                  <div class="dist-butterfly-name" style={{ background: CHART_COLORS[idx() % CHART_COLORS.length] }}>{d.linea}</div>
+                                </div>
+                                <div class="dist-butterfly-right">
+                                  <div class="dist-butterfly-bar-right" style={{ width: `${cajasBarWidth()}px`, background: `linear-gradient(90deg, ${CHART_COLORS[idx() % CHART_COLORS.length]}, transparent)` }}></div>
+                                  <div class="dist-butterfly-detail">
+                                    <div class="dist-butterfly-cajas">
+                                      <Show when={d.cajasCompletas > 0}>
+                                        <span style={{ color: 'var(--g360-accent)', "font-weight": 'bold' }}>{d.cajasCompletas}</span>
+                                        <span style={{ "font-size": '0.75em', "margin-left": '2px', opacity: 0.7 }}>BX</span>
+                                        <Show when={d.unidadesSueltas > 0}>
+                                          <span style={{ "font-size": '0.75em', "margin-left": '4px', color: 'var(--g360-warning)' }}>+ {d.unidadesSueltas} und</span>
+                                        </Show>
+                                      </Show>
+                                      <Show when={d.cajasCompletas === 0}>
+                                        <span style={{ color: 'var(--g360-muted)', "font-size": '0.85em' }}>{d.unidadesSueltas} und</span>
+                                      </Show>
+                                    </div>
+                                    <div class="dist-butterfly-peso">{d.peso.toFixed(1)} kg ({((d.cajas / datosFiltrados().totalGeneral.cajas) * 100).toFixed(2)}%)</div>
+                                  </div>
+                                </div>
+                              </div>
+                            )
+                          }}
+                        </For>
+                        <div class="dist-butterfly-total">
+                          <div class="dist-butterfly-total-left">
+                            <div class="dist-butterfly-total-value">{formatSoles(datosFiltrados().subtotal)}</div>
+                            <div class="dist-butterfly-total-label">Total S/ (100%)</div>
+                          </div>
+                          <div class="dist-butterfly-total-center">
+                            <span class="dist-butterfly-total-value" style={{ color: 'var(--g360-accent)', "font-size": 'var(--g360-font-sm)' }}>TOTAL</span>
+                          </div>
+                          <div class="dist-butterfly-total-right">
+                            <div class="dist-butterfly-total-value">
+                              <Show when={(datosFiltrados().totalGeneral.cajasCompletas || 0) > 0}>
+                                {datosFiltrados().totalGeneral.cajasCompletas} BX
+                                <Show when={datosFiltrados().totalGeneral.unidadesSueltas > 0}>
+                                  <span style={{ "font-size": '0.85em', "margin-left": '4px', color: 'var(--g360-warning)' }}>+ {datosFiltrados().totalGeneral.unidadesSueltas} und</span>
+                                </Show>
+                              </Show>
+                              <Show when={(datosFiltrados().totalGeneral.cajasCompletas || 0) === 0}>
+                                {datosFiltrados().totalGeneral.unidadesSueltas} und
+                              </Show>
+                              | {datosFiltrados().totalGeneral.peso.toFixed(1)} kg
+                            </div>
+                            <div class="dist-butterfly-total-label">Total Volumen (100%)</div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </Show>
+
+                <Show when={activeTab() === 'categoria'}>
+                  <div>
+                    <div class="dist-categories-section">
+                      <div class="dist-categories-inner">
+                        <span class="dist-category-label">📂 CATEGORÍAS:</span>
+                        <For each={datosFiltrados().datosCategoria}>
+                          {(cat, idx) => {
+                            const color = CHART_COLORS[idx() % CHART_COLORS.length]
+                            return (
+                              <span class="dist-category-badge" style={{ background: `${color}15`, border: `1px solid ${color}40` }}>
+                                <span class="dist-category-dot" style={{ background: color }}></span>
+                                <span class="dist-category-name">{cat.categoria}</span>
+                                <span class="dist-category-pct" style={{ color }}>{cat.porcentaje.toFixed(2)}%</span>
+                                <span class="dist-category-sep">•</span>
+                                <span class="dist-category-monto">{formatSoles(cat.monto)}</span>
+                                <span class="dist-category-sep">•</span>
+                                <span class="dist-category-bx">
+                                  <Show when={cat.cajasCompletas > 0}>
+                                    <b style={{ color: 'var(--g360-accent)' }}>{cat.cajasCompletas}</b>
+                                    <span style={{ "font-size": '0.75em', "margin-left": '2px', opacity: 0.7 }}>BX</span>
+                                    <Show when={cat.unidadesSueltas > 0}>
+                                      <span style={{ "font-size": '0.75em', "margin-left": '4px', color: 'var(--g360-warning)' }}>+ {cat.unidadesSueltas} und</span>
+                                    </Show>
+                                  </Show>
+                                  <Show when={cat.cajasCompletas === 0}>
+                                    <span style={{ color: 'var(--g360-muted)', "font-size": '0.85em' }}>{cat.unidadesSueltas} und</span>
+                                  </Show>
+                                </span>
+                              </span>
+                            )
+                          }}
+                        </For>
+                        <span class="dist-category-total">
+                          <span class="dist-category-name">TOTAL</span>
+                          <span class="dist-category-monto">{formatSoles(datosFiltrados().subtotal)}</span>
+                          <span class="dist-category-sep">|</span>
+                          <span class="dist-category-bx">{datosFiltrados().totalGeneral.cajasCompletas || datosFiltrados().totalGeneral.cajas || 0} BX<Show when={datosFiltrados().totalGeneral.unidadesSueltas > 0}> + {datosFiltrados().totalGeneral.unidadesSueltas} und</Show></span>
+                          <span class="dist-category-bx">{datosFiltrados().totalGeneral.peso.toFixed(1)} kg</span>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </Show>
+
+                <Show when={activeTab() === 'estado'}>
+                  <div>
+                    <Show when={datosEstadoLinea().length > 0}>
+                      <div>
+                        <div class="dist-categories-section" style={{ "margin-top": '8px' }}>
+                          <div class="dist-categories-inner">
+                            <span class="dist-category-label">🏷️ ESTADO LÍNEA:</span>
+                            <For each={datosEstadoLinea()}>
+                              {(d) => {
+                                const color = d.color || '#6b7280'
+                                return (
+                                  <span class="dist-category-badge" style={{ 
+                                    background: `${color}15`, 
+                                    border: `1px solid ${color}40`,
+                                    padding: '6px 14px'
+                                  }}>
+                                    <span class="dist-category-dot" style={{ background: color }}></span>
+                                    <span class="dist-category-name" style={{ color }}>{d.estado}</span>
+                                    <span class="dist-category-pct" style={{ color }}>{d.porcentaje.toFixed(2)}%</span>
+                                    <span class="dist-category-sep">•</span>
+                                    <span class="dist-category-monto">{formatSoles(d.valorTotal)}</span>
+                                    <span class="dist-category-sep">•</span>
+                                    <span class="dist-category-bx">{d.cantidad} prod.</span>
+                                    <span class="dist-category-sep">•</span>
+                                    <Show when={d.cajasCompletas > 0}>
+                                      <span>{d.cajasCompletas} BX</span>
+                                      <Show when={d.unidadesSueltas > 0}> + {d.unidadesSueltas} und</Show>
+                                    </Show>
+                                    <Show when={d.cajasCompletas === 0}>
+                                      <span>{d.unidadesSueltas} und</span>
+                                    </Show>
+                                  </span>
+                                )
+                              }}
+                            </For>
+                            <span class="dist-category-total">
+                              <span class="dist-category-name">TOTAL</span>
+                              <span class="dist-category-monto">{formatSoles(datosFiltrados().subtotal)}</span>
+                              <span class="dist-category-sep">|</span>
+                              <span class="dist-category-bx">{datosFiltrados().totalGeneral.cajasCompletas || datosFiltrados().totalGeneral.cajas || 0} BX<Show when={datosFiltrados().totalGeneral.unidadesSueltas > 0}> + {datosFiltrados().totalGeneral.unidadesSueltas} und</Show></span>
+                              <span class="dist-category-bx">{datosFiltrados().totalGeneral.peso.toFixed(1)} kg</span>
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </Show>
+                  </div>
+                </Show>
+              </div>
+            </Show>
+          </div>
+
+          {/* 5. DETALLE DE PARTIDAS */}
+          <div class="dist-section">
+            <div class="dist-section-head">
+              <h2>📦 DETALLE DE PARTIDAS</h2>
+              <span class="dist-count">({productosParaTabla().length})</span>
+            </div>
+            {/* Barra de filtro sobre la tabla (junto a buscador/columnas de ProductTable) */}
+            <div class="dist-table-toolbar">
+              <button
+                type="button"
+                onClick={() => setFilterStock(!filterStock())}
+                class={`ver-disponibles-btn${filterStock() ? ' active' : ''}`}
+              >
+                {filterStock() ? '✅ Ver todo el pedido' : '📦 Ver disponibles ahora'}
+              </button>
+              <Show when={filterStock()}>
+                <span class="dist-filter-hint">ⓘ Filtro activo: solo productos con stock. La tabla y los KPIs reflejan lo disponible.</span>
+              </Show>
+            </div>
+            <div class="table-wrapper">
+              <ProductTable productos={productosParaTabla()} totales={datosFiltrados().totales} />
+            </div>
+          </div>
+
+          {/* Barra de acciones: la impresión usa el navegador (Ctrl+P) */}
+
+        </div>
       </Show>
     </Show>
   )

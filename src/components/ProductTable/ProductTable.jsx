@@ -163,7 +163,8 @@ export const ProductTable = (props) => {
       result = result.filter(p => 
         (p.codigo || '').toLowerCase().includes(term) ||
         (p.descripcion || '').toLowerCase().includes(term) ||
-        (p.linea || '').toLowerCase().includes(term)
+        (p.linea || '').toLowerCase().includes(term) ||
+         String(p.lineaId || '').toLowerCase().includes(term)
       )
     }
     const key = sortKey()

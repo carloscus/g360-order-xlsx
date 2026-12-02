@@ -3,6 +3,7 @@ import { HashRouter, Route } from '@solidjs/router'
 import App from './App'
 import HomePage from './pages/HomePage'
 import { DistributionPage } from './components/DistributionPage'
+import { DespachoLogistica } from './components/DespachoLogistica'
 import { ThemeProvider } from './context/ThemeContext'
 
 // G360 Signature Custom Element (Official G360-CLI Guidelines)
@@ -114,6 +115,7 @@ render(() => (
     <HashRouter root={App}>
       <Route path="/" component={HomePage} />
       <Route path="/distribucion" component={DistributionPage} />
+      <Route path="/despachos" component={DespachoLogistica} />
     </HashRouter>
   </ThemeProvider>
 ), document.getElementById('root'))

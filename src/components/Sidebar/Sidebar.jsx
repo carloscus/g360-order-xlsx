@@ -12,7 +12,9 @@ import { generarXLSX } from '../../utils/xlsxGenerator'
 import { generarDOCX } from '../../utils/docxGenerator'
 import { generarContenidoHTML, validarPedidoParaHTML, generarNombreArchivo, descargarHTML } from '../../helpers/htmlHelper'
 
-const { CUOTAS_PERSIST: STORAGE_CUOTAS_KEY } = STORAGE_KEYS
+const { CUOTAS_PERSIST: STORAGE_CUOTAS_KEY, SIDEBAR_COLLAPSED } = STORAGE_KEYS
+
+const SIDEBAR_COLLAPSED_KEY = SIDEBAR_COLLAPSED
 
 /**
  * Panel de exportación context-aware
@@ -21,7 +23,7 @@ const { CUOTAS_PERSIST: STORAGE_CUOTAS_KEY } = STORAGE_KEYS
  */
 const ExportPanel = (props) => {
   const pedido = usePedido()
-  const { enriquecerProducto } = useCatalogo()
+  const { enriquecerProducto, refrescarCatalogo } = useCatalogo()
   const [loadingXlsx, setLoadingXlsx] = createSignal(false)
   const [loadingDocx, setLoadingDocx] = createSignal(false)
   const [loadingHtml, setLoadingHtml] = createSignal(false)
@@ -161,8 +163,27 @@ export const Sidebar = () => {
   const [showHistory, setShowHistory] = createSignal(false)
   const [htmlCount, setHtmlCount] = createSignal(0)
 
+  // Persistir estado colapsado entre sesiones (clave g360_sidebar_collapsed)
+  const persisted = localStorage.getItem(SIDEBAR_COLLAPSED_KEY)
+  if (persisted !== null) {
+    setExpanded(persisted !== 'true')
+  }
+
   createEffect(() => {
     document.body.classList.toggle('sidebar-collapsed', !expanded())
+    localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(!expanded()))
+  })
+
+  // Atajo de teclado Ctrl+B para colapsar/expandir el sidebar
+  createEffect(() => {
+    const onKeydown = (event) => {
+      if (event.ctrlKey && event.code === 'KeyB') {
+        event.preventDefault()
+        setExpanded(!expanded())
+      }
+    }
+    document.addEventListener('keydown', onKeydown)
+    return () => document.removeEventListener('keydown', onKeydown)
   })
 
   createEffect(() => {
@@ -177,6 +198,7 @@ export const Sidebar = () => {
 
   const isHomePage = () => location.pathname === '/'
   const isDistPage = () => location.pathname === '/distribucion'
+  const isDespachosPage = () => location.pathname === '/despachos'
   const hasProducts = () => pedido.productos.length > 0
 
   const handleAction = async (action) => {
@@ -197,6 +219,9 @@ export const Sidebar = () => {
           navigate('/distribucion')
         }
         break
+      case 'despachos':
+        navigate('/despachos')
+        break
       case 'stock':
         const prodsStock = pedido.productos.filter(p => p.estadoStock === 'Agotado' || p.estadoStock === 'AJ')
         if (!prodsStock.length) {
@@ -213,8 +238,7 @@ export const Sidebar = () => {
         setShowHistory(true)
         break
       case 'refresh':
-        showToast('Actualizando catálogo...', 'info')
-        window.location.reload()
+        await refrescarCatalogo()
         break
       case 'nuevo':
         if (confirm('🗑️ ¿Limpiar todo el trabajo actual?\nEsto borrará los datos del cliente, productos y distribución.')) {
@@ -255,6 +279,7 @@ export const Sidebar = () => {
         class={`nav-item${props.active ? ' active' : ''}${props.alert ? ' has-alert' : ''}${props.danger ? ' nav-danger' : ''}`}
         onClick={props.onClick}
         aria-label={props.title}
+        aria-current={props.active ? 'page' : undefined}
       >
         <span class="nav-icon">{props.icon}</span>
         <Show when={expanded()}>
@@ -308,6 +333,14 @@ export const Sidebar = () => {
             onClick={() => handleAction('dist')}
           />
         </Show>
+
+        <NavButton
+          icon="🚚"
+          label="Logística de Despachos"
+          title="Logística de Despachos"
+          active={isDespachosPage()}
+          onClick={() => handleAction('despachos')}
+        />
 
         {/* ACCIONES */}
         <Show when={expanded()}>

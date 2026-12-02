@@ -284,6 +284,7 @@ export const usePedido = () => {
           cajas: desglose.cajas,
           cajasCompletas: desglose.cajasCompletas,
           unidadesSueltas: desglose.unidadesSueltas,
+          cajasEquivalentes: desglose.cajasEquivalentes,
           pesoTotal
         }
       })
