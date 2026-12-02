@@ -208,16 +208,15 @@ export const Sidebar = () => {
         if (window.showChartModal) window.showChartModal()
         break
       case 'dist':
-        if (isHomePage()) {
-          if (pedido.tieneDistPendiente()) {
-            const continuar = confirm('Hay una DISTRIBUCIÓN en proceso')
-            if (!continuar) return
-          } else {
-            pedido.iniciarDistribucion()
-            pedido.setTareaPendiente(true)
-          }
-          navigate('/distribucion')
+        if (!hasProducts()) { alert('Primero carga productos para ver la Distribución'); return }
+        if (pedido.tieneDistPendiente()) {
+          const continuar = confirm('Hay una DISTRIBUCIÓN en proceso')
+          if (!continuar) return
+        } else {
+          pedido.iniciarDistribucion()
+          pedido.setTareaPendiente(true)
         }
+        navigate('/distribucion')
         break
       case 'despachos':
         navigate('/despachos')
