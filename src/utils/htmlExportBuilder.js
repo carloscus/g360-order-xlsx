@@ -4,12 +4,13 @@
  */
 
 import { CHART_COLORS as CHART_COLORS_HEX } from '../constants/sharedConstants'
+import { redondear } from './redondeo.js'
 
 const NOMBRES_MES = ['ENERO','FEBRERO','MARZO','ABRIL','MAYO','JUNIO','JULIO','AGOSTO','SETIEMBRE','OCTUBRE','NOVIEMBRE','DICIEMBRE']
 
 const formatear = (n) => (n || 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const formatear4 = (n) => (n || 0).toLocaleString('es-PE', { minimumFractionDigits: 4, maximumFractionDigits: 4 })
-const redondear2 = (n) => Math.round((n || 0) * 100) / 100
+const redondear2 = (n) => redondear(n, 2)
 const formatearEntero = (n) => Math.round(n || 0).toLocaleString('es-PE')
 
 const COLORES_ESTADO_FALLBACK = { 'NACIONAL': '#059669', 'NUEVO': '#0891b2', 'IMPORTADO': '#d97706', 'TRADICIONAL': '#7c3aed', 'PENDIENTE': '#6b7280', '': '#6b7280' }
